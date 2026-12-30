@@ -1,0 +1,33 @@
+name: پیشنهاد قابلیت
+description: یک قابلیت یا بهبود برای انبارک پیشنهاد دهید.
+title: "[پیشنهاد]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: چه مشکلی را می‌خواهید حل کنید؟
+      description: نیاز یا مسئله فعلی را توضیح دهید.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: راه‌حل پیشنهادی
+      description: توضیح دهید این قابلیت چگونه می‌تواند کار کند.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: راه‌حل‌های جایگزین
+      description: اگر راه دیگری در نظر گرفته‌اید، توضیح دهید.
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: اطلاعات تکمیلی
+      description: نمونه کاربرد یا جزئیات دیگری که به بررسی پیشنهاد کمک می‌کند.
+    validations:
+      required: false
