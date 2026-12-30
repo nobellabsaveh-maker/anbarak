@@ -1,0 +1,48 @@
+name: گزارش باگ
+description: مشکلی را که در انبارک دیده‌اید گزارش کنید.
+title: "[باگ]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "لطفاً اطلاعات را تا حد امکان دقیق بنویسید. اطلاعات حساس یا داده واقعی انبار را ارسال نکنید."
+  - type: textarea
+    id: summary
+    attributes:
+      label: شرح مشکل
+      description: چه اتفاقی افتاده است؟
+      placeholder: شرح کوتاه و روشن مشکل
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: مراحل بازتولید
+      description: برای دیدن مشکل چه مراحلی را انجام دهیم؟
+      placeholder: |
+        1. برنامه را باز کنید
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: رفتار مورد انتظار
+      description: انتظار داشتید چه اتفاقی بیفتد؟
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: مرورگر و سیستم‌عامل
+      placeholder: مثلاً Safari در iOS
+    validations:
+      required: false
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: تصویر یا اطلاعات تکمیلی
+      description: در صورت نیاز، تصویر بدون اطلاعات محرمانه پیوست کنید.
+    validations:
+      required: false
