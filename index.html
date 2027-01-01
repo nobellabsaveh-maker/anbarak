@@ -38,6 +38,17 @@
       <button class="button button-primary" id="addFirstButton" type="button">+ ثبت کالای جدید</button>
     </section>
 
+    <section class="backup-banner" id="backupBanner" hidden aria-labelledby="backupBannerTitle">
+      <div>
+        <h2 id="backupBannerTitle">وقت پشتیبان‌گیری است</h2>
+        <p id="backupBannerText">اطلاعات فقط روی همین دستگاه ذخیره می‌شود و همگام‌سازی خودکار ندارد؛ یک پشتیبان JSON بگیر و در جای امن نگه دار.</p>
+      </div>
+      <div class="backup-banner-actions">
+        <button class="button button-primary" id="backupNowButton" type="button">پشتیبان بگیر</button>
+        <button class="button button-light" id="backupLaterButton" type="button">هفته بعد یادآوری کن</button>
+      </div>
+    </section>
+
     <section class="print-report" aria-hidden="true">
       <h2>گزارش موجودی انبارک</h2>
       <p id="printReportMeta"></p>
@@ -66,6 +77,7 @@
           <label for="productThreshold">حد هشدار موجودی<input id="productThreshold" name="threshold" type="number" min="0" step="1" value="5"></label>
           <label for="productPrice">قیمت خرید هر واحد (تومان)<input id="productPrice" name="price" type="number" min="0" step="1" value="0"></label>
           <label for="productNote">یادداشت<input id="productNote" name="note" maxlength="240" placeholder="توضیحات اختیاری"></label>
+          <label for="changeReason">دلیل تغییر موجودی<input id="changeReason" name="changeReason" maxlength="240" placeholder="اختیاری؛ مثلاً خرید، فروش یا شمارش"></label>
         </div>
         <div class="form-actions">
           <button class="button button-primary" type="submit" id="saveButton">ذخیره کالا</button>
@@ -106,6 +118,7 @@
       </div>
 
       <div class="data-actions" aria-label="ورود، خروجی و گزارش">
+        <button class="button button-light" id="scanBarcodeButton" type="button">اسکن بارکد</button>
         <button class="button button-light" id="importCsvButton" type="button">واردکردن CSV</button>
         <button class="button button-light" id="exportButton" type="button">خروجی CSV</button>
         <button class="button button-light" id="backupButton" type="button">پشتیبان JSON</button>
@@ -131,10 +144,57 @@
       <p class="empty-state" id="emptyState">هنوز کالایی ثبت نشده است. اولین کالا را از فرم بالا اضافه کن یا داده نمونه را امتحان کن.</p>
     </section>
 
-    <footer><p>انبارک یک ابزار سبک و متن‌باز است. اطلاعات این نسخه فقط در حافظه مرورگر همین دستگاه ذخیره می‌شود؛ برای انتقال یا نگهداری امن، از پشتیبان JSON استفاده کن. میان‌برها: کلید / برای جست‌وجو و کلید N برای کالای جدید.</p></footer>
+    <section class="panel history-panel" aria-labelledby="historyTitle">
+      <div class="list-heading">
+        <div><h2 id="historyTitle">تاریخچه ورود و خروج</h2><p id="historyDescription" aria-live="polite">آخرین تغییرات موجودی در این دستگاه</p></div>
+        <button class="button button-light" id="exportHistoryButton" type="button">خروجی CSV تاریخچه</button>
+      </div>
+      <div class="toolbar history-toolbar" aria-label="جست‌وجو در تاریخچه">
+        <label class="toolbar-field search-field" for="historySearchInput">جست‌وجو در تاریخچه
+          <input id="historySearchInput" type="search" placeholder="نام کالا، کد یا دلیل..." autocomplete="off">
+        </label>
+        <label class="toolbar-field" for="historyTypeFilter">نوع تغییر
+          <select id="historyTypeFilter">
+            <option value="all">همه تغییرها</option>
+            <option value="stock-in">ورود موجودی</option>
+            <option value="stock-out">خروج موجودی</option>
+            <option value="create">ثبت کالا</option>
+            <option value="edit">ویرایش</option>
+            <option value="delete">حذف و برگرداندن</option>
+          </select>
+        </label>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <caption class="visually-hidden">تاریخچه تغییرات موجودی</caption>
+          <thead><tr>
+            <th scope="col">زمان</th><th scope="col">نوع تغییر</th><th scope="col">کالا</th>
+            <th scope="col">مقدار تغییر</th><th scope="col">موجودی قبل ← بعد</th><th scope="col">دلیل</th>
+          </tr></thead>
+          <tbody id="historyTableBody"></tbody>
+        </table>
+      </div>
+      <p class="empty-state" id="historyEmptyState">هنوز تغییری ثبت نشده است. با ثبت کالا یا کم‌وزیادکردن موجودی، تاریخچه اینجا دیده می‌شود.</p>
+    </section>
+
+    <footer><p>انبارک یک ابزار سبک و متن‌باز است. اطلاعات و تاریخچه این نسخه فقط در حافظه مرورگر همین دستگاه ذخیره می‌شود و همگام‌سازی خودکار یا چندکاربره ندارد؛ برای انتقال یا نگهداری امن، از پشتیبان JSON استفاده کن. میان‌برها: کلید / برای جست‌وجو و کلید N برای کالای جدید.</p></footer>
   </main>
 
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <dialog class="scanner-dialog" id="scannerDialog" aria-labelledby="scannerTitle">
+    <div class="scanner-heading">
+      <div><h2 id="scannerTitle">اسکن بارکد</h2><p id="scannerStatus" aria-live="polite">بارکد را روبه‌روی دوربین نگه دار.</p></div>
+      <button class="button button-light" id="closeScannerButton" type="button">بستن</button>
+    </div>
+    <video id="scannerVideo" playsinline muted aria-label="نمایش دوربین برای اسکن بارکد"></video>
+    <form id="manualBarcodeForm" class="manual-barcode">
+      <label for="manualBarcodeInput">اگر دوربین در دسترس نیست، کد را دستی وارد کن
+        <input id="manualBarcodeInput" maxlength="80" autocomplete="off" placeholder="کد کالا یا بارکد">
+      </label>
+      <button class="button button-primary" type="submit">پیدا کن</button>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMessage"></span><button id="toastActionButton" type="button" hidden>برگردان</button></div>
   <script src="inventory-core.js" defer></script>
   <script src="app.js" defer></script>
 </body>

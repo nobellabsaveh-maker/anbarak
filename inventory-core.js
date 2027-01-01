@@ -233,12 +233,139 @@
       .join("\r\n");
   }
 
-  function createBackup(products, exportedAt) {
+  const HISTORY_TYPES = [
+    "create", "stock-in", "stock-out", "edit", "delete", "restore",
+    "import", "sample", "undo-delete"
+  ];
+
+  const HISTORY_COLUMNS = [
+    "زمان", "نوع تغییر", "نام کالا", "کد کالا", "مقدار تغییر",
+    "موجودی قبل", "موجودی بعد", "دلیل"
+  ];
+
+  function normalizeHistoryEntry(raw, options) {
+    const settings = options || {};
+    if (!raw || typeof raw !== "object") return null;
+    const productName = cleanText(raw.productName || raw.name, 100);
+    if (!productName) return null;
+    const delta = parseNumber(raw.delta, NaN);
+    const quantityBefore = parseNumber(raw.quantityBefore, NaN);
+    const quantityAfter = parseNumber(raw.quantityAfter, NaN);
+    if (![delta, quantityBefore, quantityAfter].every(Number.isFinite)) return null;
+    if (quantityBefore < 0 || quantityAfter < 0) return null;
+    const type = HISTORY_TYPES.includes(raw.type) ? raw.type : "edit";
+    return {
+      id: cleanText(raw.id, 100) || (settings.idFactory ? settings.idFactory() : makeId()),
+      productId: cleanText(raw.productId, 100),
+      productName,
+      sku: cleanText(raw.sku, 40),
+      type,
+      delta: Math.round(delta),
+      quantityBefore: Math.round(quantityBefore),
+      quantityAfter: Math.round(quantityAfter),
+      reason: cleanText(raw.reason, 240),
+      createdAt: cleanText(raw.createdAt, 40) || settings.now || new Date().toISOString()
+    };
+  }
+
+  function createHistoryEntry(input, options) {
+    const settings = options || {};
+    const product = (input && input.product) || {};
+    const quantityBefore = input && input.quantityBefore != null
+      ? input.quantityBefore
+      : Math.max(0, Number(product.quantity || 0) - Number((input && input.delta) || 0));
+    const quantityAfter = input && input.quantityAfter != null
+      ? input.quantityAfter
+      : Number(product.quantity || 0);
+    return normalizeHistoryEntry({
+      productId: product.id,
+      productName: product.name,
+      sku: product.sku,
+      type: input && input.type,
+      delta: input && input.delta != null ? input.delta : quantityAfter - quantityBefore,
+      quantityBefore,
+      quantityAfter,
+      reason: input && input.reason,
+      createdAt: (input && input.createdAt) || settings.now
+    }, settings);
+  }
+
+  function sortHistory(entries) {
+    return [...(entries || [])].sort((a, b) =>
+      String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+    );
+  }
+
+  function historyToCsv(entries) {
+    const labels = {
+      "create": "ثبت کالا",
+      "stock-in": "ورود موجودی",
+      "stock-out": "خروج موجودی",
+      "edit": "ویرایش",
+      "delete": "حذف کالا",
+      "restore": "بازیابی پشتیبان",
+      "import": "واردکردن CSV",
+      "sample": "داده نمونه",
+      "undo-delete": "برگرداندن حذف"
+    };
+    const rows = sortHistory(entries).map((entry) => [
+      entry.createdAt,
+      labels[entry.type] || entry.type,
+      entry.productName,
+      entry.sku,
+      entry.delta,
+      entry.quantityBefore,
+      entry.quantityAfter,
+      entry.reason
+    ]);
+    return "\uFEFF" + [HISTORY_COLUMNS, ...rows]
+      .map((row) => row.map(escapeCsv).join(","))
+      .join("\r\n");
+  }
+
+  function normalizeBarcode(value) {
+    return cleanText(value, 80).replace(/\s+/g, "");
+  }
+
+  function findProductByBarcode(products, code) {
+    const normalized = normalizeBarcode(code).toLocaleLowerCase();
+    if (!normalized) return null;
+    return (products || []).find((item) =>
+      normalizeBarcode(item.sku).toLocaleLowerCase() === normalized
+    ) || null;
+  }
+
+  function backupReminderState(lastBackupAt, options) {
+    const settings = options || {};
+    const now = settings.now ? new Date(settings.now) : new Date();
+    const intervalDays = Math.max(1, Number(settings.intervalDays) || 7);
+    const snoozedUntil = settings.snoozedUntil ? new Date(settings.snoozedUntil) : null;
+    if (!settings.hasProducts || Number.isNaN(now.getTime())) {
+      return { due: false, daysSinceBackup: null, intervalDays };
+    }
+    if (snoozedUntil && !Number.isNaN(snoozedUntil.getTime()) && snoozedUntil > now) {
+      return { due: false, daysSinceBackup: null, intervalDays, snoozed: true };
+    }
+    const last = lastBackupAt ? new Date(lastBackupAt) : null;
+    if (!last || Number.isNaN(last.getTime())) {
+      return { due: true, daysSinceBackup: null, intervalDays, neverBackedUp: true };
+    }
+    const daysSinceBackup = Math.floor((now - last) / 86400000);
+    return {
+      due: daysSinceBackup >= intervalDays,
+      daysSinceBackup,
+      intervalDays,
+      neverBackedUp: false
+    };
+  }
+
+  function createBackup(products, exportedAt, history) {
     return {
       app: "anbarak",
-      schemaVersion: 1,
+      schemaVersion: 2,
       exportedAt: exportedAt || new Date().toISOString(),
-      products: (products || []).map((item) => ({ ...item }))
+      products: (products || []).map((item) => ({ ...item })),
+      history: sortHistory((history || []).map((entry) => ({ ...entry })))
     };
   }
 
@@ -247,12 +374,12 @@
     try {
       parsed = JSON.parse(String(text || ""));
     } catch (error) {
-      return { products: [], skipped: 0, error: "invalid-json" };
+      return { products: [], history: [], skipped: 0, error: "invalid-json" };
     }
     const source = Array.isArray(parsed) ? parsed : parsed && parsed.products;
-    if (!Array.isArray(source)) return { products: [], skipped: 0, error: "invalid-backup" };
+    if (!Array.isArray(source)) return { products: [], history: [], skipped: 0, error: "invalid-backup" };
     if (!Array.isArray(parsed) && parsed.app && parsed.app !== "anbarak") {
-      return { products: [], skipped: source.length, error: "wrong-app" };
+      return { products: [], history: [], skipped: source.length, error: "wrong-app" };
     }
 
     const seenIds = new Set();
@@ -270,21 +397,44 @@
       if (skuKey) seenSkus.add(skuKey);
       products.push(product);
     });
-    return { products, skipped, error: null };
+    const historySource = !Array.isArray(parsed) && Array.isArray(parsed.history)
+      ? parsed.history
+      : [];
+    const seenHistoryIds = new Set();
+    const history = [];
+    historySource.forEach((raw) => {
+      const entry = normalizeHistoryEntry(raw, options);
+      if (!entry || seenHistoryIds.has(entry.id)) {
+        skipped += 1;
+        return;
+      }
+      seenHistoryIds.add(entry.id);
+      history.push(entry);
+    });
+    return { products, history: sortHistory(history), skipped, error: null };
   }
 
   return {
     CSV_COLUMNS,
+    HISTORY_COLUMNS,
+    HISTORY_TYPES,
+    backupReminderState,
     categories,
     cleanText,
     createBackup,
+    createHistoryEntry,
     filterProducts,
+    findProductByBarcode,
+    historyToCsv,
     isLowStock,
+    normalizeBarcode,
+    normalizeHistoryEntry,
     normalizeProduct,
     parseBackup,
     parseCsv,
     parseNumber,
     productsFromCsv,
+    sortHistory,
     summarize,
     toCsv
   };

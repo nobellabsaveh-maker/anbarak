@@ -30,13 +30,16 @@ Many small businesses track stock in notebooks, scattered spreadsheets, or memor
 - Responsive RTL interface for mobile and desktop
 - Installable PWA with offline use after the first online load
 - Keyboard shortcuts: `/` for search and `N` for a new product
+- Stock movement history for creation, stock-in, stock-out, edits, and deletion, with time, quantity change, optional reason, search, filtering, and CSV export
+- Camera barcode scanning in browsers that support `BarcodeDetector`, with manual code entry as a fallback
+- Weekly JSON backup reminder and undo for product deletion
 
 ## Quick start
 
 1. Open the [live demo](https://nobellabsaveh-maker.github.io/anbarak/).
 2. Add the sample data or create your first product.
 3. Set a low-stock threshold for each product.
-4. Download a JSON backup regularly and keep it somewhere safe.
+4. When the backup reminder appears, download a JSON backup and keep it somewhere safe.
 
 ## Run locally
 
@@ -61,7 +64,9 @@ npm test
 - Data does not automatically sync between devices or browsers.
 - Clearing site data may remove the inventory, so JSON backups matter.
 - Restoring a JSON backup replaces the current browser inventory after user confirmation.
-- Multi-user access, authentication, a central database, barcode scanning, and a complete stock-movement ledger are not part of the current version.
+- Multi-user access, authentication, and a central database are not part of the current version; there is no automatic sync, and JSON backup is the transfer mechanism.
+- Camera scanning depends on browser support for `BarcodeDetector` and camera permission; manual code entry remains available.
+- History stays on the same device, keeps the latest 1,000 changes, and is included in schema-version-2 JSON backups.
 
 ## Architecture
 
@@ -74,8 +79,8 @@ npm test
 
 ## Roadmap
 
-- [ ] Stock movement history
-- [ ] Barcode and camera scanning
+- [x] Stock movement history
+- [x] Barcode and camera scanning
 - [ ] Periodic reports and inventory trend charts
 - [ ] Optional, user-controlled sync between devices
 - [ ] Small-team roles and permissions
