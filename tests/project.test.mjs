@@ -8,9 +8,14 @@ const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 
 test("HTML references existing local assets", () => {
   assert.match(html, /href=["']styles\.css["']/);
+  assert.match(html, /src=["']inventory-core\.js["']/);
   assert.match(html, /src=["']app\.js["']/);
+  assert.match(html, /href=["']manifest\.webmanifest["']/);
   assert.ok(existsSync(new URL("../styles.css", import.meta.url)));
+  assert.ok(existsSync(new URL("../inventory-core.js", import.meta.url)));
   assert.ok(existsSync(new URL("../app.js", import.meta.url)));
+  assert.ok(existsSync(new URL("../manifest.webmanifest", import.meta.url)));
+  assert.ok(existsSync(new URL("../service-worker.js", import.meta.url)));
 });
 
 test("HTML document declares Persian and right-to-left layout", () => {

@@ -6,51 +6,136 @@
   <meta name="theme-color" content="#155e75">
   <meta name="description" content="انبارک، ابزار ساده و فارسی برای مدیریت موجودی کالا">
   <title>انبارک | مدیریت موجودی</title>
+  <script>
+    try {
+      var savedTheme = localStorage.getItem("anbarak.theme");
+      if (savedTheme === "dark" || (!savedTheme && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+        document.documentElement.dataset.theme = "dark";
+      }
+    } catch (error) {}
+  </script>
   <link rel="stylesheet" href="styles.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
 </head>
 <body>
+  <a class="skip-link" href="#mainContent">رفتن به محتوای اصلی</a>
   <header class="topbar">
-    <div class="brand"><span class="brand-mark">ا</span><div><h1>انبارک</h1><p>مدیریت ساده و دقیق موجودی</p></div></div>
-    <span class="storage-status" id="storageStatus">ذخیره‌سازی روی این دستگاه</span>
+    <div class="brand"><span class="brand-mark" aria-hidden="true">ا</span><div><h1>انبارک</h1><p>مدیریت ساده و دقیق موجودی</p></div></div>
+    <div class="topbar-actions">
+      <span class="storage-status" id="storageStatus">ذخیره‌سازی روی این دستگاه</span>
+      <button class="button button-light theme-button" id="themeButton" type="button" aria-pressed="false">حالت تیره</button>
+    </div>
   </header>
-  <main class="container">
+
+  <main class="container" id="mainContent">
     <section class="intro">
-      <div><p class="eyebrow">داشبورد انبار</p><h2>موجودی انبارت را یک‌جا ببین</h2><p>کالاها را ثبت کن، تغییرات را پیگیری کن و قبل از تمام شدن موجودی باخبر شو.</p></div>
+      <div>
+        <p class="eyebrow">داشبورد انبار</p>
+        <h2>موجودی انبارت را یک‌جا ببین</h2>
+        <p>کالاها را ثبت کن، تغییرات را پیگیری کن و قبل از تمام شدن موجودی باخبر شو.</p>
+      </div>
       <button class="button button-primary" id="addFirstButton" type="button">+ ثبت کالای جدید</button>
     </section>
+
+    <section class="print-report" aria-hidden="true">
+      <h2>گزارش موجودی انبارک</h2>
+      <p id="printReportMeta"></p>
+    </section>
+
     <section class="stats" aria-label="خلاصه موجودی">
       <article class="stat-card"><span>تعداد کالاها</span><strong id="totalProducts">۰</strong><small>قلم کالای ثبت‌شده</small></article>
       <article class="stat-card"><span>مجموع تعداد موجودی</span><strong id="totalUnits">۰</strong><small>واحد در انبار</small></article>
       <article class="stat-card"><span>ارزش تقریبی موجودی</span><strong id="totalValue">۰</strong><small>بر اساس قیمت خرید، تومان</small></article>
       <article class="stat-card warning-card"><span>نیازمند تأمین</span><strong id="lowStockCount">۰</strong><small>کالا در حد هشدار یا کمتر</small></article>
     </section>
-    <section class="panel" id="formPanel">
-      <div class="panel-heading"><div><h2 id="formTitle">ثبت کالای جدید</h2><p>اطلاعات کالا را وارد کن. فیلدهای ستاره‌دار ضروری‌اند.</p></div></div>
+
+    <section class="panel form-panel" id="formPanel" aria-labelledby="formTitle">
+      <div class="panel-heading">
+        <div><h2 id="formTitle">ثبت کالای جدید</h2><p>اطلاعات کالا را وارد کن. فیلدهای ستاره‌دار ضروری‌اند.</p></div>
+      </div>
       <form id="productForm" autocomplete="off">
         <input type="hidden" id="productId">
         <div class="form-grid">
-          <label>نام کالا *<input id="productName" name="name" maxlength="100" required placeholder="مثلاً کاغذ A4"></label>
-          <label>کد کالا<input id="productSku" name="sku" maxlength="40" placeholder="مثلاً P-1001"></label>
-          <label>دسته‌بندی<input id="productCategory" name="category" maxlength="60" placeholder="مثلاً لوازم اداری"></label>
-          <label>واحد شمارش<input id="productUnit" name="unit" maxlength="20" value="عدد" placeholder="عدد، بسته، کیلوگرم"></label>
-          <label>تعداد موجودی *<input id="productQuantity" name="quantity" type="number" min="0" step="1" required value="0"></label>
-          <label>حد هشدار موجودی<input id="productThreshold" name="threshold" type="number" min="0" step="1" value="5"></label>
-          <label>قیمت خرید هر واحد (تومان)<input id="productPrice" name="price" type="number" min="0" step="1" value="0"></label>
-          <label>یادداشت<input id="productNote" name="note" maxlength="240" placeholder="توضیحات اختیاری"></label>
+          <label for="productName">نام کالا *<input id="productName" name="name" maxlength="100" required placeholder="مثلاً کاغذ A4"></label>
+          <label for="productSku">کد کالا<input id="productSku" name="sku" maxlength="40" placeholder="مثلاً P-1001"></label>
+          <label for="productCategory">دسته‌بندی<input id="productCategory" name="category" maxlength="60" list="categoryOptions" placeholder="مثلاً لوازم اداری"></label>
+          <datalist id="categoryOptions"></datalist>
+          <label for="productUnit">واحد شمارش<input id="productUnit" name="unit" maxlength="20" value="عدد" placeholder="عدد، بسته، کیلوگرم"></label>
+          <label for="productQuantity">تعداد موجودی *<input id="productQuantity" name="quantity" type="number" min="0" step="1" required value="0"></label>
+          <label for="productThreshold">حد هشدار موجودی<input id="productThreshold" name="threshold" type="number" min="0" step="1" value="5"></label>
+          <label for="productPrice">قیمت خرید هر واحد (تومان)<input id="productPrice" name="price" type="number" min="0" step="1" value="0"></label>
+          <label for="productNote">یادداشت<input id="productNote" name="note" maxlength="240" placeholder="توضیحات اختیاری"></label>
         </div>
-        <div class="form-actions"><button class="button button-primary" type="submit" id="saveButton">ذخیره کالا</button><button class="button button-light" type="button" id="cancelEditButton" hidden>انصراف</button></div>
+        <div class="form-actions">
+          <button class="button button-primary" type="submit" id="saveButton">ذخیره کالا</button>
+          <button class="button button-light" type="button" id="cancelEditButton" hidden>انصراف</button>
+        </div>
       </form>
     </section>
-    <section class="panel">
-      <div class="list-heading"><div><h2>فهرست کالاها</h2><p id="listDescription">همه کالاهای ثبت‌شده در این دستگاه</p></div><div class="toolbar"><input id="searchInput" type="search" placeholder="جست‌وجوی نام، کد یا دسته..." aria-label="جست‌وجوی کالا"><button class="button button-light" id="exportButton" type="button">خروجی CSV</button></div></div>
-      <div class="table-wrap">
-        <table><thead><tr><th>نام کالا</th><th>کد / دسته</th><th>موجودی</th><th>قیمت خرید</th><th>ارزش موجودی</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody id="productTableBody"></tbody></table>
+
+    <section class="panel list-panel" aria-labelledby="listTitle">
+      <div class="list-heading">
+        <div><h2 id="listTitle">فهرست کالاها</h2><p id="listDescription" aria-live="polite">همه کالاهای ثبت‌شده در این دستگاه</p></div>
       </div>
-      <p class="empty-state" id="emptyState">هنوز کالایی ثبت نشده است. اولین کالا را از فرم بالا اضافه کن.</p>
+
+      <div class="toolbar" aria-label="جست‌وجو و فیلتر کالاها">
+        <label class="toolbar-field search-field" for="searchInput">جست‌وجو
+          <input id="searchInput" type="search" placeholder="نام، کد، دسته یا یادداشت..." autocomplete="off">
+        </label>
+        <label class="toolbar-field" for="categoryFilter">دسته‌بندی
+          <select id="categoryFilter"><option value="">همه دسته‌ها</option></select>
+        </label>
+        <label class="toolbar-field" for="statusFilter">وضعیت
+          <select id="statusFilter">
+            <option value="all">همه وضعیت‌ها</option>
+            <option value="low">نیازمند تأمین</option>
+            <option value="ok">موجود</option>
+          </select>
+        </label>
+        <label class="toolbar-field" for="sortSelect">مرتب‌سازی
+          <select id="sortSelect">
+            <option value="name">نام کالا</option>
+            <option value="newest">آخرین تغییرات</option>
+            <option value="lowFirst">نیازمند تأمین اول</option>
+            <option value="quantityAsc">کمترین موجودی</option>
+            <option value="quantityDesc">بیشترین موجودی</option>
+            <option value="valueDesc">بیشترین ارزش موجودی</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="data-actions" aria-label="ورود، خروجی و گزارش">
+        <button class="button button-light" id="importCsvButton" type="button">واردکردن CSV</button>
+        <button class="button button-light" id="exportButton" type="button">خروجی CSV</button>
+        <button class="button button-light" id="backupButton" type="button">پشتیبان JSON</button>
+        <button class="button button-light" id="restoreButton" type="button">بازیابی JSON</button>
+        <button class="button button-light" id="sampleButton" type="button">افزودن داده نمونه</button>
+        <button class="button button-light" id="printButton" type="button">گزارش چاپی</button>
+        <button class="button button-light" id="copyLowStockButton" type="button">کپی فهرست تأمین</button>
+        <input id="csvFileInput" type="file" accept=".csv,text/csv" hidden>
+        <input id="backupFileInput" type="file" accept=".json,application/json" hidden>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <caption class="visually-hidden">فهرست کالاهای ثبت‌شده و وضعیت موجودی آن‌ها</caption>
+          <thead><tr>
+            <th scope="col">نام کالا</th><th scope="col">کد / دسته</th><th scope="col">موجودی</th>
+            <th scope="col">قیمت خرید</th><th scope="col">ارزش موجودی</th><th scope="col">وضعیت</th>
+            <th scope="col" class="actions-column">عملیات</th>
+          </tr></thead>
+          <tbody id="productTableBody"></tbody>
+        </table>
+      </div>
+      <p class="empty-state" id="emptyState">هنوز کالایی ثبت نشده است. اولین کالا را از فرم بالا اضافه کن یا داده نمونه را امتحان کن.</p>
     </section>
-    <footer><p>انبارک یک ابزار سبک و متن‌باز است. اطلاعات این نسخه فقط در حافظه مرورگر همین دستگاه ذخیره می‌شود.</p></footer>
+
+    <footer><p>انبارک یک ابزار سبک و متن‌باز است. اطلاعات این نسخه فقط در حافظه مرورگر همین دستگاه ذخیره می‌شود؛ برای انتقال یا نگهداری امن، از پشتیبان JSON استفاده کن. میان‌برها: کلید / برای جست‌وجو و کلید N برای کالای جدید.</p></footer>
   </main>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="inventory-core.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>
