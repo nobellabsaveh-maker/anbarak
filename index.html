@@ -38,6 +38,17 @@
       <button class="button button-primary" id="addFirstButton" type="button">+ ثبت کالای جدید</button>
     </section>
 
+    <section class="backup-banner" id="backupBanner" hidden aria-labelledby="backupBannerTitle">
+      <div>
+        <h2 id="backupBannerTitle">وقت پشتیبان‌گیری است</h2>
+        <p id="backupBannerText">اطلاعات فقط روی همین دستگاه ذخیره می‌شود و همگام‌سازی خودکار ندارد؛ یک پشتیبان JSON بگیر و در جای امن نگه دار.</p>
+      </div>
+      <div class="backup-banner-actions">
+        <button class="button button-primary" id="backupNowButton" type="button">پشتیبان بگیر</button>
+        <button class="button button-light" id="backupLaterButton" type="button">هفته بعد یادآوری کن</button>
+      </div>
+    </section>
+
     <section class="print-report" aria-hidden="true">
       <h2>گزارش موجودی انبارک</h2>
       <p id="printReportMeta"></p>
@@ -48,6 +59,7 @@
       <article class="stat-card"><span>مجموع تعداد موجودی</span><strong id="totalUnits">۰</strong><small>واحد در انبار</small></article>
       <article class="stat-card"><span>ارزش تقریبی موجودی</span><strong id="totalValue">۰</strong><small>بر اساس قیمت خرید، تومان</small></article>
       <article class="stat-card warning-card"><span>نیازمند تأمین</span><strong id="lowStockCount">۰</strong><small>کالا در حد هشدار یا کمتر</small></article>
+      <article class="stat-card warning-card"><span>نزدیک انقضا</span><strong id="expiringSoonCount">۰</strong><small>منقضی‌شده یا تا ۳۰ روز آینده</small></article>
     </section>
 
     <section class="panel form-panel" id="formPanel" aria-labelledby="formTitle">
@@ -62,10 +74,16 @@
           <label for="productCategory">دسته‌بندی<input id="productCategory" name="category" maxlength="60" list="categoryOptions" placeholder="مثلاً لوازم اداری"></label>
           <datalist id="categoryOptions"></datalist>
           <label for="productUnit">واحد شمارش<input id="productUnit" name="unit" maxlength="20" value="عدد" placeholder="عدد، بسته، کیلوگرم"></label>
-          <label for="productQuantity">تعداد موجودی *<input id="productQuantity" name="quantity" type="number" min="0" step="1" required value="0"></label>
-          <label for="productThreshold">حد هشدار موجودی<input id="productThreshold" name="threshold" type="number" min="0" step="1" value="5"></label>
+          <label for="productQuantity">تعداد موجودی *<input id="productQuantity" name="quantity" type="number" min="0" step="any" required value="0"></label>
+          <label for="productThreshold">حد هشدار موجودی<input id="productThreshold" name="threshold" type="number" min="0" step="any" value="5"></label>
           <label for="productPrice">قیمت خرید هر واحد (تومان)<input id="productPrice" name="price" type="number" min="0" step="1" value="0"></label>
           <label for="productNote">یادداشت<input id="productNote" name="note" maxlength="240" placeholder="توضیحات اختیاری"></label>
+          <label for="changeReason">دلیل تغییر موجودی<input id="changeReason" name="changeReason" maxlength="240" placeholder="اختیاری؛ مثلاً خرید، فروش یا شمارش"></label>
+          <label for="productLocation">محل نگهداری<input id="productLocation" name="location" maxlength="80" list="locationOptions" placeholder="مثلاً قفسه ۲، انبار پشتی"></label>
+          <datalist id="locationOptions"></datalist>
+          <label for="productSupplier">تأمین‌کننده<input id="productSupplier" name="supplier" maxlength="80" placeholder="نام فروشنده یا تأمین‌کننده"></label>
+          <label for="productExpiryDate">تاریخ انقضا<input id="productExpiryDate" name="expiryDate" type="date"></label>
+          <label for="productTargetQuantity">موجودی هدف<input id="productTargetQuantity" name="targetQuantity" type="number" min="0" step="any" value="0"></label>
         </div>
         <div class="form-actions">
           <button class="button button-primary" type="submit" id="saveButton">ذخیره کالا</button>
@@ -91,6 +109,8 @@
             <option value="all">همه وضعیت‌ها</option>
             <option value="low">نیازمند تأمین</option>
             <option value="ok">موجود</option>
+            <option value="expiring">نزدیک انقضا</option>
+            <option value="expired">منقضی‌شده</option>
           </select>
         </label>
         <label class="toolbar-field" for="sortSelect">مرتب‌سازی
@@ -101,11 +121,13 @@
             <option value="quantityAsc">کمترین موجودی</option>
             <option value="quantityDesc">بیشترین موجودی</option>
             <option value="valueDesc">بیشترین ارزش موجودی</option>
+            <option value="expiry">نزدیک‌ترین انقضا</option>
           </select>
         </label>
       </div>
 
       <div class="data-actions" aria-label="ورود، خروجی و گزارش">
+        <button class="button button-light" id="scanBarcodeButton" type="button">اسکن بارکد</button>
         <button class="button button-light" id="importCsvButton" type="button">واردکردن CSV</button>
         <button class="button button-light" id="exportButton" type="button">خروجی CSV</button>
         <button class="button button-light" id="backupButton" type="button">پشتیبان JSON</button>
@@ -131,10 +153,75 @@
       <p class="empty-state" id="emptyState">هنوز کالایی ثبت نشده است. اولین کالا را از فرم بالا اضافه کن یا داده نمونه را امتحان کن.</p>
     </section>
 
-    <footer><p>انبارک یک ابزار سبک و متن‌باز است. اطلاعات این نسخه فقط در حافظه مرورگر همین دستگاه ذخیره می‌شود؛ برای انتقال یا نگهداری امن، از پشتیبان JSON استفاده کن. میان‌برها: کلید / برای جست‌وجو و کلید N برای کالای جدید.</p></footer>
+    <section class="panel account-panel" aria-labelledby="accountTitle">
+      <div class="list-heading">
+        <div><h2 id="accountTitle">حساب و همگام‌سازی</h2><p id="accountStatus" aria-live="polite">حالت مهمان: داده‌ها فقط روی همین دستگاه ذخیره می‌شوند.</p></div>
+        <div class="account-actions">
+          <button class="button button-light" id="syncNowButton" type="button" hidden>همگام‌سازی اکنون</button>
+          <button class="button button-light" id="signOutButton" type="button" hidden>خروج از حساب</button>
+        </div>
+      </div>
+      <form id="accountForm" class="account-form" autocomplete="on">
+        <label for="accountEmail">ایمیل<input id="accountEmail" type="email" autocomplete="email" required placeholder="you@example.com"></label>
+        <label for="accountPassword">رمز عبور<input id="accountPassword" type="password" autocomplete="current-password" minlength="6" required></label>
+        <button class="button button-primary" id="signInButton" type="submit">ورود و همگام‌سازی</button>
+        <button class="button button-light" id="signUpButton" type="button">ساخت حساب</button>
+      </form>
+      <p class="account-note">با ورود، کالاها و تاریخچه همین دستگاه با حساب تو ادغام و روی دستگاه‌های دیگرت هم در دسترس می‌شوند. بدون ورود، برنامه کاملاً محلی و آفلاین کار می‌کند.</p>
+    </section>
+
+    <section class="panel history-panel" aria-labelledby="historyTitle">
+      <div class="list-heading">
+        <div><h2 id="historyTitle">تاریخچه ورود و خروج</h2><p id="historyDescription" aria-live="polite">آخرین تغییرات موجودی در این دستگاه</p></div>
+        <button class="button button-light" id="exportHistoryButton" type="button">خروجی CSV تاریخچه</button>
+      </div>
+      <div class="toolbar history-toolbar" aria-label="جست‌وجو در تاریخچه">
+        <label class="toolbar-field search-field" for="historySearchInput">جست‌وجو در تاریخچه
+          <input id="historySearchInput" type="search" placeholder="نام کالا، کد یا دلیل..." autocomplete="off">
+        </label>
+        <label class="toolbar-field" for="historyTypeFilter">نوع تغییر
+          <select id="historyTypeFilter">
+            <option value="all">همه تغییرها</option>
+            <option value="stock-in">ورود موجودی</option>
+            <option value="stock-out">خروج موجودی</option>
+            <option value="create">ثبت کالا</option>
+            <option value="edit">ویرایش</option>
+            <option value="delete">حذف و برگرداندن</option>
+          </select>
+        </label>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <caption class="visually-hidden">تاریخچه تغییرات موجودی</caption>
+          <thead><tr>
+            <th scope="col">زمان</th><th scope="col">نوع تغییر</th><th scope="col">کالا</th>
+            <th scope="col">مقدار تغییر</th><th scope="col">موجودی قبل ← بعد</th><th scope="col">دلیل</th>
+          </tr></thead>
+          <tbody id="historyTableBody"></tbody>
+        </table>
+      </div>
+      <p class="empty-state" id="historyEmptyState">هنوز تغییری ثبت نشده است. با ثبت کالا یا کم‌وزیادکردن موجودی، تاریخچه اینجا دیده می‌شود.</p>
+    </section>
+
+    <footer><p>انبارک یک ابزار سبک و متن‌باز است. اطلاعات و تاریخچه این نسخه فقط در حافظه مرورگر همین دستگاه ذخیره می‌شود و همگام‌سازی خودکار یا چندکاربره ندارد؛ برای انتقال یا نگهداری امن، از پشتیبان JSON استفاده کن. میان‌برها: کلید / برای جست‌وجو و کلید N برای کالای جدید.</p></footer>
   </main>
 
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <dialog class="scanner-dialog" id="scannerDialog" aria-labelledby="scannerTitle">
+    <div class="scanner-heading">
+      <div><h2 id="scannerTitle">اسکن بارکد</h2><p id="scannerStatus" aria-live="polite">بارکد را روبه‌روی دوربین نگه دار.</p></div>
+      <button class="button button-light" id="closeScannerButton" type="button">بستن</button>
+    </div>
+    <video id="scannerVideo" playsinline muted aria-label="نمایش دوربین برای اسکن بارکد"></video>
+    <form id="manualBarcodeForm" class="manual-barcode">
+      <label for="manualBarcodeInput">اگر دوربین در دسترس نیست، کد را دستی وارد کن
+        <input id="manualBarcodeInput" maxlength="80" autocomplete="off" placeholder="کد کالا یا بارکد">
+      </label>
+      <button class="button button-primary" type="submit">پیدا کن</button>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMessage"></span><button id="toastActionButton" type="button" hidden>برگردان</button></div>
+  <script src="supabase-config.js" defer></script>
   <script src="inventory-core.js" defer></script>
   <script src="app.js" defer></script>
 </body>

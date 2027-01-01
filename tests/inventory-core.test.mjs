@@ -38,7 +38,9 @@ test("summarize and categories describe the inventory", () => {
     productCount: 2,
     totalUnits: 5,
     totalValue: 350,
-    lowStockCount: 1
+    lowStockCount: 1,
+    expiringSoonCount: 0,
+    expiredCount: 0
   });
   assert.deepEqual(core.categories(products), ["اداری", "بسته‌بندی"]);
 });
@@ -106,4 +108,102 @@ test("JSON backup round-trips and invalid backups are rejected", () => {
   assert.deepEqual(restored.products, products);
   assert.equal(core.parseBackup("not json").error, "invalid-json");
   assert.equal(core.parseBackup(JSON.stringify({ app: "other", products: [] })).error, "wrong-app");
+});
+
+test("history entries record stock movement and export to CSV", () => {
+  const product = core.normalizeProduct(
+    { id: "p1", name: "کاغذ", sku: "P-1", quantity: 7 }, fixedOptions
+  );
+  const entry = core.createHistoryEntry({
+    product,
+    type: "stock-out",
+    quantityBefore: 10,
+    quantityAfter: 7,
+    reason: "فروش"
+  }, fixedOptions);
+  assert.equal(entry.delta, -3);
+  assert.equal(entry.productName, "کاغذ");
+  assert.equal(entry.reason, "فروش");
+  assert.equal(core.normalizeHistoryEntry({ productName: "x", delta: "بد", quantityBefore: 1, quantityAfter: 1 }), null);
+  const csv = core.historyToCsv([entry]);
+  assert.match(csv, /خروج موجودی/);
+  assert.match(csv, /فروش/);
+});
+
+test("barcode lookup matches SKU case-insensitively and trims spaces", () => {
+  const products = [
+    { id: "1", name: "الف", sku: "ABC-123" },
+    { id: "2", name: "ب", sku: "XYZ" }
+  ];
+  assert.equal(core.findProductByBarcode(products, " abc-123 ").id, "1");
+  assert.equal(core.findProductByBarcode(products, "missing"), null);
+  assert.equal(core.normalizeBarcode(" 12 34 "), "1234");
+});
+
+test("backup v2 round-trips history and v1 backups still restore", () => {
+  const products = [
+    core.normalizeProduct({ id: "stable", name: "چسب", sku: "T-1", quantity: 9 }, fixedOptions)
+  ];
+  const entry = core.createHistoryEntry({
+    product: products[0], type: "create", quantityBefore: 0, quantityAfter: 9
+  }, fixedOptions);
+  const backup = core.createBackup(products, "2027-01-02T00:00:00.000Z", [entry]);
+  assert.equal(backup.schemaVersion, 2);
+  const restored = core.parseBackup(JSON.stringify(backup), fixedOptions);
+  assert.equal(restored.error, null);
+  assert.equal(restored.history.length, 1);
+  assert.equal(restored.history[0].type, "create");
+
+  const legacy = core.parseBackup(JSON.stringify({
+    app: "anbarak", schemaVersion: 1, products
+  }), fixedOptions);
+  assert.equal(legacy.error, null);
+  assert.deepEqual(legacy.history, []);
+});
+
+test("backup reminder is due weekly, snoozable, and quiet without products", () => {
+  const now = "2027-01-15T00:00:00.000Z";
+  assert.equal(core.backupReminderState(null, { hasProducts: true, now }).due, true);
+  assert.equal(core.backupReminderState("2027-01-14T00:00:00.000Z", { hasProducts: true, now }).due, false);
+  assert.equal(core.backupReminderState("2027-01-01T00:00:00.000Z", { hasProducts: true, now }).due, true);
+  assert.equal(core.backupReminderState(null, {
+    hasProducts: true, now, snoozedUntil: "2027-01-20T00:00:00.000Z"
+  }).due, false);
+  assert.equal(core.backupReminderState(null, { hasProducts: false, now }).due, false);
+});
+
+test("location, supplier, expiry, target and decimal quantities are preserved", () => {
+  const product = core.normalizeProduct({
+    name: "شیر",
+    sku: "M-1",
+    quantity: "۲٫۵",
+    threshold: 1,
+    location: "یخچال",
+    supplier: "لبنیات نمونه",
+    expiryDate: "2027-01-20",
+    targetQuantity: 10
+  }, fixedOptions);
+  assert.equal(product.quantity, 2.5);
+  assert.equal(product.location, "یخچال");
+  assert.equal(product.supplier, "لبنیات نمونه");
+  assert.equal(product.expiryDate, "2027-01-20");
+  assert.equal(core.expiryState(product, "2027-01-02T00:00:00Z"), "expiring");
+  assert.equal(core.expiryState({ ...product, expiryDate: "2026-12-31" }, "2027-01-02T00:00:00Z"), "expired");
+  assert.equal(core.normalizeProduct({ name: "x", quantity: 1, expiryDate: "2027-99-99" }).expiryDate, "");
+
+  const csv = core.toCsv([product]);
+  const imported = core.productsFromCsv(csv, [], fixedOptions).products[0];
+  assert.equal(imported.location, "یخچال");
+  assert.equal(imported.supplier, "لبنیات نمونه");
+  assert.equal(imported.expiryDate, "2027-01-20");
+  assert.equal(imported.targetQuantity, 10);
+});
+
+test("reorder suggestions use target quantity when available", () => {
+  const suggestions = core.reorderSuggestions([
+    { id: "1", name: "الف", quantity: 2, threshold: 5, targetQuantity: 12 },
+    { id: "2", name: "ب", quantity: 1, threshold: 3, targetQuantity: 0 },
+    { id: "3", name: "ج", quantity: 20, threshold: 3, targetQuantity: 25 }
+  ]);
+  assert.deepEqual(suggestions.map((item) => item.suggestedQuantity), [3, 10]);
 });
