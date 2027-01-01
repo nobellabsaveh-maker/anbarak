@@ -1,11 +1,22 @@
 -- Anbarak Supabase schema.
--- Run this in the Supabase dashboard SQL editor for project
--- bhkhdmyxjucjzrjkuohd. It is idempotent: rerunning it converges the
--- database to the schema the app expects (products/stock_history keyed by
--- user_id). If an incompatible table from an earlier, different schema is
--- found (no user_id column), it is renamed to <table>_legacy_<timestamp>
--- instead of being dropped, so no data is lost, and a fresh table with the
--- correct columns is created below.
+-- Run this in the Supabase dashboard SQL editor. It is idempotent and
+-- self-healing: rerunning it converges the database to the shape the app
+-- (app.js) actually uses, without deleting any data.
+--
+-- Row shape (both tables): user_id + id (text) identify a row, with a
+-- unique index on (user_id, id) for the app's upserts
+-- (on_conflict=user_id,id). Each row also carries a `data` jsonb payload,
+-- `deleted_at` tombstone, and created_at/updated_at timestamps, matching
+-- the live database. The flat columns app.js sends on every upsert
+-- (name, sku, quantity, ... for products; product_id, type, delta, ...
+-- for stock_history) are kept alongside, so sync keeps working whichever
+-- of the two shapes a row was written in.
+--
+-- If an incompatible table from an earlier schema is found (no user_id
+-- column), it is renamed to <table>_legacy_<timestamp> instead of being
+-- dropped, so no data is lost, and a fresh table is created below.
+-- Legacy tables from previous repairs (*_legacy_*, *_old_*) are left
+-- untouched.
 
 create extension if not exists pgcrypto;
 
@@ -30,56 +41,55 @@ begin
 end $$;
 
 create table if not exists public.products (
-  id text not null,
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  name text not null check (char_length(name) between 1 and 100),
-  sku text not null default '' check (char_length(sku) <= 40),
-  category text not null default '' check (char_length(category) <= 60),
-  unit text not null default 'عدد' check (char_length(unit) <= 20),
-  quantity numeric not null default 0 check (quantity >= 0),
-  threshold numeric not null default 5 check (threshold >= 0),
-  price bigint not null default 0 check (price >= 0),
-  note text not null default '' check (char_length(note) <= 240),
-  location text not null default '' check (char_length(location) <= 80),
-  supplier text not null default '' check (char_length(supplier) <= 80),
-  expiry_date date,
-  target_quantity numeric not null default 0 check (target_quantity >= 0),
+  id text not null,
+  data jsonb not null default '{}'::jsonb,
+  deleted_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  -- Flat columns sent by app.js on upsert.
+  name text not null default '',
+  sku text not null default '',
+  category text not null default '',
+  unit text not null default 'عدد',
+  quantity numeric not null default 0,
+  threshold numeric not null default 5,
+  price bigint not null default 0,
+  note text not null default '',
+  location text not null default '',
+  supplier text not null default '',
+  expiry_date date,
+  target_quantity numeric not null default 0,
   primary key (user_id, id)
 );
-
-create unique index if not exists products_user_sku_unique
-  on public.products (user_id, lower(sku))
-  where sku <> '';
-
-create index if not exists products_user_updated_idx
-  on public.products (user_id, updated_at desc);
 
 create table if not exists public.stock_history (
-  id text not null,
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  product_id text not null default '',
-  product_name text not null check (char_length(product_name) between 1 and 100),
-  sku text not null default '' check (char_length(sku) <= 40),
-  type text not null check (type in (
-    'create', 'stock-in', 'stock-out', 'edit', 'delete',
-    'restore', 'import', 'sample', 'undo-delete'
-  )),
-  delta numeric not null,
-  quantity_before numeric not null check (quantity_before >= 0),
-  quantity_after numeric not null check (quantity_after >= 0),
-  reason text not null default '' check (char_length(reason) <= 240),
+  id text not null,
+  data jsonb not null default '{}'::jsonb,
+  deleted_at timestamptz,
   created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  -- Flat columns sent by app.js on upsert.
+  product_id text not null default '',
+  product_name text not null default '',
+  sku text not null default '',
+  type text not null default '',
+  delta numeric not null default 0,
+  quantity_before numeric not null default 0,
+  quantity_after numeric not null default 0,
+  reason text not null default '',
   primary key (user_id, id)
 );
 
-create index if not exists stock_history_user_created_idx
-  on public.stock_history (user_id, created_at desc);
-
--- If a table already existed with user_id but is missing newer columns,
--- add them so the app's upserts always find the columns they send.
+-- Self-heal tables that already exist in either shape: add every column
+-- the app or the live database relies on, without touching existing rows.
 alter table public.products
+  add column if not exists data jsonb not null default '{}'::jsonb,
+  add column if not exists deleted_at timestamptz,
+  add column if not exists created_at timestamptz not null default now(),
+  add column if not exists updated_at timestamptz not null default now(),
+  add column if not exists name text not null default '',
   add column if not exists sku text not null default '',
   add column if not exists category text not null default '',
   add column if not exists unit text not null default 'عدد',
@@ -90,18 +100,21 @@ alter table public.products
   add column if not exists location text not null default '',
   add column if not exists supplier text not null default '',
   add column if not exists expiry_date date,
-  add column if not exists target_quantity numeric not null default 0,
-  add column if not exists created_at timestamptz not null default now(),
-  add column if not exists updated_at timestamptz not null default now();
+  add column if not exists target_quantity numeric not null default 0;
 
 alter table public.stock_history
+  add column if not exists data jsonb not null default '{}'::jsonb,
+  add column if not exists deleted_at timestamptz,
+  add column if not exists created_at timestamptz not null default now(),
+  add column if not exists updated_at timestamptz not null default now(),
   add column if not exists product_id text not null default '',
+  add column if not exists product_name text not null default '',
   add column if not exists sku text not null default '',
+  add column if not exists type text not null default '',
   add column if not exists delta numeric not null default 0,
   add column if not exists quantity_before numeric not null default 0,
   add column if not exists quantity_after numeric not null default 0,
-  add column if not exists reason text not null default '',
-  add column if not exists created_at timestamptz not null default now();
+  add column if not exists reason text not null default '';
 
 -- The app upserts with on_conflict=user_id,id, which needs a unique index
 -- on exactly those columns even if the primary key is shaped differently.
@@ -110,11 +123,17 @@ create unique index if not exists products_user_id_id_unique
 create unique index if not exists stock_history_user_id_id_unique
   on public.stock_history (user_id, id);
 
+create index if not exists products_user_updated_idx
+  on public.products (user_id, updated_at desc);
+create index if not exists stock_history_user_created_idx
+  on public.stock_history (user_id, created_at desc);
+
 alter table public.products enable row level security;
 alter table public.stock_history enable row level security;
 
 -- Drop every existing policy on both tables (including any left over from
--- an earlier schema) before recreating the owner-only set below.
+-- an earlier schema or manual dashboard fixes) before recreating the
+-- owner-only set below.
 do $$
 declare
   pol record;
