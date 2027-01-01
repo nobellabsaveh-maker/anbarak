@@ -59,6 +59,7 @@
       <article class="stat-card"><span>مجموع تعداد موجودی</span><strong id="totalUnits">۰</strong><small>واحد در انبار</small></article>
       <article class="stat-card"><span>ارزش تقریبی موجودی</span><strong id="totalValue">۰</strong><small>بر اساس قیمت خرید، تومان</small></article>
       <article class="stat-card warning-card"><span>نیازمند تأمین</span><strong id="lowStockCount">۰</strong><small>کالا در حد هشدار یا کمتر</small></article>
+      <article class="stat-card warning-card"><span>نزدیک انقضا</span><strong id="expiringSoonCount">۰</strong><small>منقضی‌شده یا تا ۳۰ روز آینده</small></article>
     </section>
 
     <section class="panel form-panel" id="formPanel" aria-labelledby="formTitle">
@@ -73,11 +74,16 @@
           <label for="productCategory">دسته‌بندی<input id="productCategory" name="category" maxlength="60" list="categoryOptions" placeholder="مثلاً لوازم اداری"></label>
           <datalist id="categoryOptions"></datalist>
           <label for="productUnit">واحد شمارش<input id="productUnit" name="unit" maxlength="20" value="عدد" placeholder="عدد، بسته، کیلوگرم"></label>
-          <label for="productQuantity">تعداد موجودی *<input id="productQuantity" name="quantity" type="number" min="0" step="1" required value="0"></label>
-          <label for="productThreshold">حد هشدار موجودی<input id="productThreshold" name="threshold" type="number" min="0" step="1" value="5"></label>
+          <label for="productQuantity">تعداد موجودی *<input id="productQuantity" name="quantity" type="number" min="0" step="any" required value="0"></label>
+          <label for="productThreshold">حد هشدار موجودی<input id="productThreshold" name="threshold" type="number" min="0" step="any" value="5"></label>
           <label for="productPrice">قیمت خرید هر واحد (تومان)<input id="productPrice" name="price" type="number" min="0" step="1" value="0"></label>
           <label for="productNote">یادداشت<input id="productNote" name="note" maxlength="240" placeholder="توضیحات اختیاری"></label>
           <label for="changeReason">دلیل تغییر موجودی<input id="changeReason" name="changeReason" maxlength="240" placeholder="اختیاری؛ مثلاً خرید، فروش یا شمارش"></label>
+          <label for="productLocation">محل نگهداری<input id="productLocation" name="location" maxlength="80" list="locationOptions" placeholder="مثلاً قفسه ۲، انبار پشتی"></label>
+          <datalist id="locationOptions"></datalist>
+          <label for="productSupplier">تأمین‌کننده<input id="productSupplier" name="supplier" maxlength="80" placeholder="نام فروشنده یا تأمین‌کننده"></label>
+          <label for="productExpiryDate">تاریخ انقضا<input id="productExpiryDate" name="expiryDate" type="date"></label>
+          <label for="productTargetQuantity">موجودی هدف<input id="productTargetQuantity" name="targetQuantity" type="number" min="0" step="any" value="0"></label>
         </div>
         <div class="form-actions">
           <button class="button button-primary" type="submit" id="saveButton">ذخیره کالا</button>
@@ -103,6 +109,8 @@
             <option value="all">همه وضعیت‌ها</option>
             <option value="low">نیازمند تأمین</option>
             <option value="ok">موجود</option>
+            <option value="expiring">نزدیک انقضا</option>
+            <option value="expired">منقضی‌شده</option>
           </select>
         </label>
         <label class="toolbar-field" for="sortSelect">مرتب‌سازی
@@ -113,6 +121,7 @@
             <option value="quantityAsc">کمترین موجودی</option>
             <option value="quantityDesc">بیشترین موجودی</option>
             <option value="valueDesc">بیشترین ارزش موجودی</option>
+            <option value="expiry">نزدیک‌ترین انقضا</option>
           </select>
         </label>
       </div>
@@ -142,6 +151,23 @@
         </table>
       </div>
       <p class="empty-state" id="emptyState">هنوز کالایی ثبت نشده است. اولین کالا را از فرم بالا اضافه کن یا داده نمونه را امتحان کن.</p>
+    </section>
+
+    <section class="panel account-panel" aria-labelledby="accountTitle">
+      <div class="list-heading">
+        <div><h2 id="accountTitle">حساب و همگام‌سازی</h2><p id="accountStatus" aria-live="polite">حالت مهمان: داده‌ها فقط روی همین دستگاه ذخیره می‌شوند.</p></div>
+        <div class="account-actions">
+          <button class="button button-light" id="syncNowButton" type="button" hidden>همگام‌سازی اکنون</button>
+          <button class="button button-light" id="signOutButton" type="button" hidden>خروج از حساب</button>
+        </div>
+      </div>
+      <form id="accountForm" class="account-form" autocomplete="on">
+        <label for="accountEmail">ایمیل<input id="accountEmail" type="email" autocomplete="email" required placeholder="you@example.com"></label>
+        <label for="accountPassword">رمز عبور<input id="accountPassword" type="password" autocomplete="current-password" minlength="6" required></label>
+        <button class="button button-primary" id="signInButton" type="submit">ورود و همگام‌سازی</button>
+        <button class="button button-light" id="signUpButton" type="button">ساخت حساب</button>
+      </form>
+      <p class="account-note">با ورود، کالاها و تاریخچه همین دستگاه با حساب تو ادغام و روی دستگاه‌های دیگرت هم در دسترس می‌شوند. بدون ورود، برنامه کاملاً محلی و آفلاین کار می‌کند.</p>
     </section>
 
     <section class="panel history-panel" aria-labelledby="historyTitle">
@@ -195,6 +221,7 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMessage"></span><button id="toastActionButton" type="button" hidden>برگردان</button></div>
+  <script src="supabase-config.js" defer></script>
   <script src="inventory-core.js" defer></script>
   <script src="app.js" defer></script>
 </body>

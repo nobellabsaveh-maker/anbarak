@@ -15,7 +15,11 @@
     "حد هشدار",
     "قیمت خرید واحد",
     "ارزش موجودی",
-    "یادداشت"
+    "یادداشت",
+    "محل نگهداری",
+    "تأمین‌کننده",
+    "تاریخ انقضا",
+    "موجودی هدف"
   ];
 
   const HEADER_ALIASES = {
@@ -26,7 +30,11 @@
     quantity: ["تعداد موجودی", "موجودی", "تعداد", "quantity", "stock"],
     threshold: ["حد هشدار", "حد هشدار موجودی", "threshold", "low stock threshold"],
     price: ["قیمت خرید واحد", "قیمت خرید", "قیمت", "price", "unit price"],
-    note: ["یادداشت", "توضیحات", "note", "notes"]
+    note: ["یادداشت", "توضیحات", "note", "notes"],
+    location: ["محل نگهداری", "محل", "مکان", "location", "storage location"],
+    supplier: ["تأمین‌کننده", "تامین کننده", "فروشنده", "supplier", "vendor"],
+    expiryDate: ["تاریخ انقضا", "انقضا", "expiry date", "expiration date", "best before"],
+    targetQuantity: ["موجودی هدف", "هدف موجودی", "target quantity", "target stock"]
   };
 
   function cleanText(value, maxLength) {
@@ -46,6 +54,17 @@
     return Number.isFinite(parsed) ? parsed : fallback;
   }
 
+  function roundQuantity(value) {
+    return Math.round(Number(value) * 1000) / 1000;
+  }
+
+  function normalizeDate(value) {
+    const text = cleanText(value, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return "";
+    const date = new Date(text + "T00:00:00Z");
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text ? text : "";
+  }
+
   function makeId() {
     if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
     return "item-" + Date.now().toString(36) + "-" + Math.random().toString(16).slice(2);
@@ -60,8 +79,9 @@
     const quantity = parseNumber(raw.quantity, NaN);
     const threshold = parseNumber(raw.threshold, 5);
     const price = parseNumber(raw.price, 0);
-    if (![quantity, threshold, price].every(Number.isFinite)) return null;
-    if (quantity < 0 || threshold < 0 || price < 0) return null;
+    const targetQuantity = parseNumber(raw.targetQuantity, 0);
+    if (![quantity, threshold, price, targetQuantity].every(Number.isFinite)) return null;
+    if (quantity < 0 || threshold < 0 || price < 0 || targetQuantity < 0) return null;
 
     const now = settings.now || new Date().toISOString();
     return {
@@ -70,10 +90,14 @@
       sku: cleanText(raw.sku, 40),
       category: cleanText(raw.category, 60),
       unit: cleanText(raw.unit, 20) || "عدد",
-      quantity: Math.round(quantity),
-      threshold: Math.round(threshold),
+      quantity: roundQuantity(quantity),
+      threshold: roundQuantity(threshold),
       price: Math.round(price),
       note: cleanText(raw.note, 240),
+      location: cleanText(raw.location, 80),
+      supplier: cleanText(raw.supplier, 80),
+      expiryDate: normalizeDate(raw.expiryDate),
+      targetQuantity: roundQuantity(targetQuantity),
       createdAt: cleanText(raw.createdAt, 40) || now,
       updatedAt: cleanText(raw.updatedAt, 40) || now
     };
@@ -83,7 +107,34 @@
     return Number(item.quantity || 0) <= Number(item.threshold || 0);
   }
 
-  function summarize(products) {
+  function expiryState(item, now) {
+    if (!item || !item.expiryDate || Number(item.quantity || 0) <= 0) return "none";
+    const today = now ? new Date(now) : new Date();
+    if (Number.isNaN(today.getTime())) return "none";
+    const expiry = new Date(item.expiryDate + "T23:59:59Z");
+    const days = Math.ceil((expiry - today) / 86400000);
+    if (days < 0) return "expired";
+    if (days <= 30) return "expiring";
+    return "ok";
+  }
+
+  function reorderSuggestions(products) {
+    return (products || [])
+      .filter(isLowStock)
+      .map((item) => {
+        const target = Number(item.targetQuantity || 0);
+        const suggestedQuantity = roundQuantity(Math.max(
+          1,
+          target > Number(item.quantity)
+            ? target - Number(item.quantity)
+            : Number(item.threshold || 0) - Number(item.quantity) + 1
+        ));
+        return { product: item, suggestedQuantity };
+      })
+      .sort((a, b) => Number(a.product.quantity) - Number(b.product.quantity));
+  }
+
+  function summarize(products, now) {
     const items = Array.isArray(products) ? products : [];
     return {
       productCount: items.length,
@@ -92,7 +143,9 @@
         (sum, item) => sum + Number(item.quantity || 0) * Number(item.price || 0),
         0
       ),
-      lowStockCount: items.filter(isLowStock).length
+      lowStockCount: items.filter(isLowStock).length,
+      expiringSoonCount: items.filter((item) => expiryState(item, now) === "expiring").length,
+      expiredCount: items.filter((item) => expiryState(item, now) === "expired").length
     };
   }
 
@@ -109,12 +162,14 @@
     const sort = settings.sort || "name";
 
     const filtered = (products || []).filter((item) => {
-      const matchesQuery = !query || [item.name, item.sku, item.category, item.note]
+      const matchesQuery = !query || [item.name, item.sku, item.category, item.note, item.location, item.supplier]
         .some((value) => String(value || "").toLocaleLowerCase("fa").includes(query));
       const matchesCategory = !category || item.category === category;
       const matchesStatus = status === "all" ||
         (status === "low" && isLowStock(item)) ||
-        (status === "ok" && !isLowStock(item));
+        (status === "ok" && !isLowStock(item)) ||
+        (status === "expiring" && expiryState(item, settings.now) === "expiring") ||
+        (status === "expired" && expiryState(item, settings.now) === "expired");
       return matchesQuery && matchesCategory && matchesStatus;
     });
 
@@ -126,7 +181,8 @@
       quantityDesc: (a, b) => Number(b.quantity) - Number(a.quantity) || byName(a, b),
       valueDesc: (a, b) =>
         Number(b.quantity) * Number(b.price) - Number(a.quantity) * Number(a.price) || byName(a, b),
-      lowFirst: (a, b) => Number(isLowStock(b)) - Number(isLowStock(a)) || Number(a.quantity) - Number(b.quantity) || byName(a, b)
+      lowFirst: (a, b) => Number(isLowStock(b)) - Number(isLowStock(a)) || Number(a.quantity) - Number(b.quantity) || byName(a, b),
+      expiry: (a, b) => String(a.expiryDate || "9999-12-31").localeCompare(String(b.expiryDate || "9999-12-31")) || byName(a, b)
     };
     return filtered.sort(sorters[sort] || byName);
   }
@@ -226,7 +282,11 @@
       item.threshold,
       item.price,
       Number(item.quantity || 0) * Number(item.price || 0),
-      item.note
+      item.note,
+      item.location || "",
+      item.supplier || "",
+      item.expiryDate || "",
+      Number(item.targetQuantity || 0)
     ]);
     return "\uFEFF" + [CSV_COLUMNS, ...rows]
       .map((row) => row.map(escapeCsv).join(","))
@@ -260,9 +320,9 @@
       productName,
       sku: cleanText(raw.sku, 40),
       type,
-      delta: Math.round(delta),
-      quantityBefore: Math.round(quantityBefore),
-      quantityAfter: Math.round(quantityAfter),
+      delta: roundQuantity(delta),
+      quantityBefore: roundQuantity(quantityBefore),
+      quantityAfter: roundQuantity(quantityAfter),
       reason: cleanText(raw.reason, 240),
       createdAt: cleanText(raw.createdAt, 40) || settings.now || new Date().toISOString()
     };
@@ -423,6 +483,7 @@
     cleanText,
     createBackup,
     createHistoryEntry,
+    expiryState,
     filterProducts,
     findProductByBarcode,
     historyToCsv,
@@ -434,6 +495,7 @@
     parseCsv,
     parseNumber,
     productsFromCsv,
+    reorderSuggestions,
     sortHistory,
     summarize,
     toCsv

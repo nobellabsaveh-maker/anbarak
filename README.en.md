@@ -4,7 +4,7 @@
 
 Anbarak is an open-source, Persian-first, right-to-left inventory tool for small shops and light warehouses. It is built for places that do not need an expensive or complex inventory platform, but still need accurate stock records, low-stock warnings, and portable data.
 
-The current version works without an account or a server. Data stays in the browser on the user's device, and the full inventory can be exported as CSV or backed up and restored as JSON.
+Anbarak works locally without an account. Optional Supabase sign-in syncs each user's products and history across their devices, isolated by Row Level Security.
 
 > Anbarak is a young project under active development. Its goal is to become a practical, trustworthy tool for Persian-speaking small businesses. Real feedback and contributions are welcome.
 
@@ -33,6 +33,9 @@ Many small businesses track stock in notebooks, scattered spreadsheets, or memor
 - Stock movement history for creation, stock-in, stock-out, edits, and deletion, with time, quantity change, optional reason, search, filtering, and CSV export
 - Camera barcode scanning in browsers that support `BarcodeDetector`, with manual code entry as a fallback
 - Weekly JSON backup reminder and undo for product deletion
+- Storage location, supplier, expiry date, target stock, and suggested reorder quantities
+- Decimal quantities for units such as kilograms and litres
+- Optional Supabase sign-in and cross-device sync with RLS
 
 ## Quick start
 
@@ -60,11 +63,11 @@ npm test
 
 ## Data and limitations
 
-- Inventory data is stored in the browser's `localStorage` and is not sent to a server.
-- Data does not automatically sync between devices or browsers.
+- In guest mode, inventory data is stored in the browser's `localStorage` and is not sent to a server.
+- After sign-in, data syncs with the configured Supabase project; each user can only access their own rows.
 - Clearing site data may remove the inventory, so JSON backups matter.
 - Restoring a JSON backup replaces the current browser inventory after user confirmation.
-- Multi-user access, authentication, and a central database are not part of the current version; there is no automatic sync, and JSON backup is the transfer mechanism.
+- Team roles and shared multi-person warehouses are not part of the current version; each account syncs its own inventory.
 - Camera scanning depends on browser support for `BarcodeDetector` and camera permission; manual code entry remains available.
 - History stays on the same device, keeps the latest 1,000 changes, and is included in schema-version-2 JSON backups.
 
@@ -82,9 +85,16 @@ npm test
 - [x] Stock movement history
 - [x] Barcode and camera scanning
 - [ ] Periodic reports and inventory trend charts
-- [ ] Optional, user-controlled sync between devices
-- [ ] Small-team roles and permissions
+- [x] Optional, user-controlled sync between devices
+- [ ] Small-team roles and shared warehouses
 - [ ] Accessibility improvements driven by real user feedback
+
+## Supabase setup
+
+1. Run `supabase/schema.sql` in the Supabase dashboard SQL editor.
+2. Put the project's public Publishable/Anon key in `publishableKey` in `supabase-config.js`. Row Level Security protects user data.
+3. Never put a `service_role` key or database password in code or git.
+4. If email confirmation is enabled, users must confirm their email after signing up.
 
 ## Contributing
 

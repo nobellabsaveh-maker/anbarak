@@ -8,6 +8,12 @@
   const BACKUP_SNOOZE_KEY = "anbarak.backupReminderSnoozedUntil";
   const THEME_KEY = "anbarak.theme";
   const HISTORY_LIMIT = 1000;
+  const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+  const SESSION_KEY = "anbarak.supabase.session.v1";
+  const supabaseConfig = window.ANBARAK_SUPABASE || {};
+  let session = loadSession();
+  let syncTimer = null;
+  let syncing = false;
   const $ = (id) => document.getElementById(id);
   const form = $("productForm");
   const tableBody = $("productTableBody");
@@ -52,6 +58,7 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(products));
       localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
       $("storageStatus").textContent = "اطلاعات روی این دستگاه ذخیره می‌شود";
+      if (typeof scheduleSync === "function") scheduleSync();
       return true;
     } catch (error) {
       console.error("Could not save inventory:", error);
@@ -134,6 +141,11 @@
     $("categoryFilter").value = available.includes(selected) ? selected : "";
     $("categoryOptions").innerHTML = available
       .map((category) => '<option value="' + safe(category) + '"></option>')
+      .join("");
+    const locations = [...new Set(products.map((item) => item.location).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, "fa"));
+    $("locationOptions").innerHTML = locations
+      .map((location) => '<option value="' + safe(location) + '"></option>')
       .join("");
   }
 
@@ -222,6 +234,7 @@
     $("totalUnits").textContent = number(summary.totalUnits);
     $("totalValue").textContent = money(summary.totalValue);
     $("lowStockCount").textContent = number(summary.lowStockCount);
+    $("expiringSoonCount").textContent = number(summary.expiringSoonCount + summary.expiredCount);
 
     const filtered = visibleProducts();
     tableBody.innerHTML = filtered.map((item) => {
@@ -230,12 +243,17 @@
       return "<tr>" +
         '<td><span class="product-title">' + safe(item.name) + "</span>" +
         (item.note ? '<span class="muted">' + safe(item.note) + "</span>" : "") + "</td>" +
-        "<td>" + safe(item.sku || "—") + '<span class="muted">' + safe(item.category || "بدون دسته") + "</span></td>" +
+        "<td>" + safe(item.sku || "—") + '<span class="muted">' + safe(item.category || "بدون دسته") +
+        (item.location ? " · " + safe(item.location) : "") +
+        (item.supplier ? " · " + safe(item.supplier) : "") + "</span>" +
+        (item.expiryDate ? '<span class="muted">انقضا: ' + safe(new Intl.DateTimeFormat("fa-IR").format(new Date(item.expiryDate + "T00:00:00"))) + "</span>" : "") + "</td>" +
         "<td>" + number(item.quantity) + " " + safe(item.unit || "عدد") +
         '<span class="muted">حد هشدار: ' + number(item.threshold) + "</span></td>" +
         "<td>" + money(item.price) + "</td><td>" + money(value) + "</td>" +
-        '<td><span class="status ' + (low ? "status-low" : "status-ok") + '">' +
-        (low ? "نیازمند تأمین" : "موجود") + "</span></td>" +
+        '<td><span class="status ' + (low || core.expiryState(item) !== "ok" && core.expiryState(item) !== "none" ? "status-low" : "status-ok") + '">' +
+        (core.expiryState(item) === "expired" ? "منقضی‌شده"
+          : core.expiryState(item) === "expiring" ? "نزدیک انقضا"
+          : low ? "نیازمند تأمین" : "موجود") + "</span></td>" +
         '<td class="actions-column"><div class="row-actions">' +
         '<button class="text-button" type="button" data-action="decrement" data-id="' + safe(item.id) +
         '" aria-label="کم‌کردن موجودی ' + safe(item.name) + '">−</button>' +
@@ -266,6 +284,7 @@
     $("productQuantity").value = "0";
     $("productThreshold").value = "5";
     $("productPrice").value = "0";
+    $("productTargetQuantity").value = "0";
     $("formTitle").textContent = "ثبت کالای جدید";
     $("saveButton").textContent = "ذخیره کالا";
     $("cancelEditButton").hidden = true;
@@ -284,6 +303,10 @@
     $("productPrice").value = item.price;
     $("productNote").value = item.note || "";
     $("changeReason").value = "";
+    $("productLocation").value = item.location || "";
+    $("productSupplier").value = item.supplier || "";
+    $("productExpiryDate").value = item.expiryDate || "";
+    $("productTargetQuantity").value = item.targetQuantity || 0;
     $("formTitle").textContent = "ویرایش کالا";
     $("saveButton").textContent = "ذخیره تغییرات";
     $("cancelEditButton").hidden = false;
@@ -321,6 +344,10 @@
       threshold: $("productThreshold").value,
       price: $("productPrice").value,
       note: $("productNote").value,
+      location: $("productLocation").value,
+      supplier: $("productSupplier").value,
+      expiryDate: $("productExpiryDate").value,
+      targetQuantity: $("productTargetQuantity").value,
       createdAt: previous ? previous.createdAt : undefined,
       updatedAt: new Date().toISOString()
     });
@@ -374,6 +401,7 @@
       if (!item || !window.confirm("کالای «" + item.name + "» حذف شود؟")) return;
       const deleteEntry = historyEntry(item, "delete", Number(item.quantity), 0, "حذف کالا");
       if (!replaceProducts(products.filter((entry) => entry.id !== id), [deleteEntry])) return;
+      setPendingDeletes(pendingDeletes().concat(id));
       if ($("productId").value === id) resetForm();
       render();
       showToast("کالا حذف شد.", {
@@ -382,6 +410,7 @@
           if (products.some((entry) => entry.id === item.id)) return;
           const undoEntry = historyEntry(item, "undo-delete", 0, Number(item.quantity), "برگرداندن حذف");
           if (!replaceProducts(products.concat(item), [undoEntry])) return;
+          setPendingDeletes(pendingDeletes().filter((deletedId) => deletedId !== item.id));
           render();
           showToast("حذف «" + item.name + "» برگردانده شد.");
         }
@@ -466,6 +495,7 @@
     const file = event.target.files[0];
     event.target.value = "";
     if (!file) return;
+    if (file.size > MAX_IMPORT_BYTES) { showToast("حجم فایل CSV بیش از ۵ مگابایت است."); return; }
     try {
       const result = core.productsFromCsv(await file.text(), products);
       if (result.error === "missing-name-header") {
@@ -495,6 +525,7 @@
     const file = event.target.files[0];
     event.target.value = "";
     if (!file) return;
+    if (file.size > MAX_IMPORT_BYTES) { showToast("حجم فایل پشتیبان بیش از ۵ مگابایت است."); return; }
     try {
       const result = core.parseBackup(await file.text());
       if (result.error || (!result.products.length && !result.history.length)) {
@@ -546,11 +577,13 @@
   });
 
   $("copyLowStockButton").addEventListener("click", async () => {
-    const lowStock = core.filterProducts(products, { status: "low", sort: "quantityAsc" });
-    if (!lowStock.length) { showToast("کالای نیازمند تأمینی وجود ندارد."); return; }
-    const text = "فهرست تأمین انبارک\n" + lowStock.map((item) =>
-      "- " + item.name + (item.sku ? " (" + item.sku + ")" : "") + ": " +
-      number(item.quantity) + " " + item.unit + " (حد هشدار: " + number(item.threshold) + ")"
+    const suggestions = core.reorderSuggestions(products);
+    if (!suggestions.length) { showToast("کالای نیازمند تأمینی وجود ندارد."); return; }
+    const text = "فهرست تأمین انبارک\n" + suggestions.map(({ product: item, suggestedQuantity }) =>
+      "- " + item.name + (item.sku ? " (" + item.sku + ")" : "") + ": موجودی " +
+      number(item.quantity) + " " + item.unit + "، پیشنهاد سفارش " +
+      number(suggestedQuantity) + " " + item.unit +
+      (item.supplier ? " از " + item.supplier : "")
     ).join("\n");
     try {
       await navigator.clipboard.writeText(text);
@@ -663,6 +696,295 @@
     handleBarcode($("manualBarcodeInput").value);
   });
 
+  function supabaseConfigured() {
+    return Boolean(supabaseConfig.url && supabaseConfig.publishableKey);
+  }
+
+  function loadSession() {
+    try {
+      const value = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+      return value && value.access_token && value.refresh_token ? value : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function saveSession(nextSession) {
+    session = nextSession;
+    try {
+      if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch (error) {}
+    updateAccountUi();
+  }
+
+  function updateAccountUi(message) {
+    const configured = supabaseConfigured();
+    $("accountForm").hidden = Boolean(session);
+    $("syncNowButton").hidden = !session;
+    $("signOutButton").hidden = !session;
+    $("signInButton").disabled = !configured;
+    $("signUpButton").disabled = !configured;
+    $("accountStatus").textContent = message || (session
+      ? "وارد شده‌ای" + (session.user && session.user.email ? " با " + session.user.email : "") +
+        "؛ داده‌ها با حساب تو همگام می‌شوند."
+      : configured
+        ? "حالت مهمان: داده‌ها فقط روی همین دستگاه ذخیره می‌شوند. برای همگام‌سازی وارد شو."
+        : "حالت مهمان فعال است. همگام‌سازی هنوز پیکربندی نشده؛ داده‌ها فقط روی همین دستگاه ذخیره می‌شوند.");
+  }
+
+  async function supabaseFetch(path, options) {
+    const settings = options || {};
+    const headers = {
+      apikey: supabaseConfig.publishableKey,
+      "Content-Type": "application/json",
+      ...(settings.headers || {})
+    };
+    if (settings.auth !== false && session && session.access_token) {
+      headers.Authorization = "Bearer " + session.access_token;
+    }
+    const response = await fetch(supabaseConfig.url.replace(/\/$/, "") + path, {
+      method: settings.method || "GET",
+      headers,
+      body: settings.body == null ? undefined : JSON.stringify(settings.body)
+    });
+    const text = await response.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (error) { data = text; }
+    if (!response.ok) {
+      const detail = data && (data.msg || data.message || data.error_description || data.error);
+      throw new Error(detail || ("Supabase request failed: " + response.status));
+    }
+    return data;
+  }
+
+  async function refreshSessionIfNeeded() {
+    if (!session) return false;
+    const expiresAt = Number(session.expires_at || 0) * 1000;
+    if (expiresAt && expiresAt > Date.now() + 60000) return true;
+    const refreshed = await supabaseFetch("/auth/v1/token?grant_type=refresh_token", {
+      method: "POST",
+      auth: false,
+      body: { refresh_token: session.refresh_token }
+    });
+    saveSession(refreshed);
+    return true;
+  }
+
+  function productToRow(item) {
+    return {
+      id: item.id,
+      user_id: session.user.id,
+      name: item.name,
+      sku: item.sku || "",
+      category: item.category || "",
+      unit: item.unit || "عدد",
+      quantity: Number(item.quantity),
+      threshold: Number(item.threshold),
+      price: Number(item.price),
+      note: item.note || "",
+      location: item.location || "",
+      supplier: item.supplier || "",
+      expiry_date: item.expiryDate || null,
+      target_quantity: Number(item.targetQuantity || 0),
+      created_at: item.createdAt,
+      updated_at: item.updatedAt
+    };
+  }
+
+  function rowToProduct(row) {
+    return core.normalizeProduct({
+      id: row.id,
+      name: row.name,
+      sku: row.sku,
+      category: row.category,
+      unit: row.unit,
+      quantity: row.quantity,
+      threshold: row.threshold,
+      price: row.price,
+      note: row.note,
+      location: row.location,
+      supplier: row.supplier,
+      expiryDate: row.expiry_date,
+      targetQuantity: row.target_quantity,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    });
+  }
+
+  function historyToRow(entry) {
+    return {
+      id: entry.id,
+      user_id: session.user.id,
+      product_id: entry.productId || "",
+      product_name: entry.productName,
+      sku: entry.sku || "",
+      type: entry.type,
+      delta: Number(entry.delta),
+      quantity_before: Number(entry.quantityBefore),
+      quantity_after: Number(entry.quantityAfter),
+      reason: entry.reason || "",
+      created_at: entry.createdAt
+    };
+  }
+
+  function rowToHistory(row) {
+    return core.normalizeHistoryEntry({
+      id: row.id,
+      productId: row.product_id,
+      productName: row.product_name,
+      sku: row.sku,
+      type: row.type,
+      delta: row.delta,
+      quantityBefore: row.quantity_before,
+      quantityAfter: row.quantity_after,
+      reason: row.reason,
+      createdAt: row.created_at
+    });
+  }
+
+  function pendingDeletes() {
+    try {
+      const value = JSON.parse(localStorage.getItem("anbarak.pendingDeletes.v1") || "[]");
+      return Array.isArray(value) ? value.filter((id) => typeof id === "string") : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function setPendingDeletes(ids) {
+    try {
+      localStorage.setItem("anbarak.pendingDeletes.v1", JSON.stringify([...new Set(ids)]));
+    } catch (error) {}
+  }
+
+  async function syncNow(showMessage) {
+    if (!session || syncing) return;
+    if (!supabaseConfigured()) {
+      updateAccountUi();
+      return;
+    }
+    syncing = true;
+    updateAccountUi("در حال همگام‌سازی با حساب تو…");
+    try {
+      await refreshSessionIfNeeded();
+      const deletedIds = pendingDeletes();
+      for (const id of deletedIds) {
+        await supabaseFetch(
+          "/rest/v1/products?id=eq." + encodeURIComponent(id),
+          { method: "DELETE", headers: { Prefer: "return=minimal" } }
+        );
+      }
+      if (deletedIds.length) setPendingDeletes([]);
+
+      const [remoteProductRows, remoteHistoryRows] = await Promise.all([
+        supabaseFetch("/rest/v1/products?select=*"),
+        supabaseFetch("/rest/v1/stock_history?select=*&order=created_at.desc&limit=1000")
+      ]);
+      const mergedProducts = new Map(products.map((item) => [item.id, item]));
+      (remoteProductRows || []).map(rowToProduct).filter(Boolean).forEach((remote) => {
+        if (deletedIds.includes(remote.id)) return;
+        const local = mergedProducts.get(remote.id);
+        if (!local || String(remote.updatedAt) > String(local.updatedAt)) {
+          mergedProducts.set(remote.id, remote);
+        }
+      });
+      const mergedHistory = new Map(history.map((entry) => [entry.id, entry]));
+      (remoteHistoryRows || []).map(rowToHistory).filter(Boolean).forEach((entry) => {
+        if (!mergedHistory.has(entry.id)) mergedHistory.set(entry.id, entry);
+      });
+
+      const nextProducts = [...mergedProducts.values()];
+      const nextHistory = core.sortHistory([...mergedHistory.values()]).slice(0, HISTORY_LIMIT);
+      if (!replaceState(nextProducts, nextHistory)) throw new Error("local-save-failed");
+      render();
+
+      if (products.length) {
+        await supabaseFetch("/rest/v1/products?on_conflict=user_id,id", {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: products.map(productToRow)
+        });
+      }
+      if (history.length) {
+        await supabaseFetch("/rest/v1/stock_history?on_conflict=user_id,id", {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: history.map(historyToRow)
+        });
+      }
+      updateAccountUi("همگام‌سازی انجام شد: " +
+        new Intl.DateTimeFormat("fa-IR", { timeStyle: "short" }).format(new Date()) + ".");
+      if (showMessage) showToast("داده‌ها با حساب تو همگام شدند.");
+    } catch (error) {
+      console.error("Supabase sync failed:", error);
+      updateAccountUi("همگام‌سازی انجام نشد؛ داده‌های محلی سالم‌اند و بعداً دوباره تلاش می‌شود.");
+      if (showMessage) showToast("همگام‌سازی انجام نشد؛ اتصال یا تنظیمات حساب را بررسی کن.");
+    } finally {
+      syncing = false;
+    }
+  }
+
+  function scheduleSync() {
+    if (!session || syncing || !supabaseConfigured()) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => syncNow(false), 1500);
+  }
+
+  async function authenticate(mode) {
+    if (!supabaseConfigured()) {
+      showToast("همگام‌سازی هنوز پیکربندی نشده است؛ حالت مهمان فعال است.");
+      return;
+    }
+    const email = $("accountEmail").value.trim();
+    const password = $("accountPassword").value;
+    if (!email || password.length < 6) {
+      showToast("ایمیل و رمز عبور حداقل ۶ نویسه‌ای را وارد کن.");
+      return;
+    }
+    try {
+      updateAccountUi(mode === "signup" ? "در حال ساخت حساب…" : "در حال ورود…");
+      const result = mode === "signup"
+        ? await supabaseFetch("/auth/v1/signup", {
+            method: "POST", auth: false, body: { email, password }
+          })
+        : await supabaseFetch("/auth/v1/token?grant_type=password", {
+            method: "POST", auth: false, body: { email, password }
+          });
+      $("accountPassword").value = "";
+      if (result && result.access_token) {
+        saveSession(result);
+        await syncNow(true);
+      } else {
+        updateAccountUi("حساب ساخته شد؛ اگر ایمیل تأیید آمد، آن را تأیید کن و بعد وارد شو.");
+        showToast("حساب ساخته شد؛ ایمیلت را برای تأیید بررسی کن.");
+      }
+    } catch (error) {
+      console.error("Supabase authentication failed:", error);
+      updateAccountUi("ورود انجام نشد؛ ایمیل و رمز عبور را بررسی کن.");
+      showToast("ورود انجام نشد؛ ایمیل و رمز عبور را بررسی کن.");
+    }
+  }
+
+  $("accountForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    authenticate("signin");
+  });
+  $("signUpButton").addEventListener("click", () => authenticate("signup"));
+  $("syncNowButton").addEventListener("click", () => syncNow(true));
+  $("signOutButton").addEventListener("click", async () => {
+    try {
+      if (session && supabaseConfigured()) {
+        await supabaseFetch("/auth/v1/logout", { method: "POST", body: {} });
+      }
+    } catch (error) {
+      console.warn("Supabase logout failed:", error);
+    }
+    saveSession(null);
+    showToast("از حساب خارج شدی؛ داده‌های این دستگاه باقی می‌مانند.");
+  });
+  window.addEventListener("online", () => scheduleSync());
+
   document.addEventListener("keydown", (event) => {
     const target = event.target;
     const typing = target && (target.matches("input, select, textarea") || target.isContentEditable);
@@ -680,5 +1002,7 @@
   }
 
   updateThemeButton();
+  updateAccountUi();
   render();
+  if (session) syncNow(false);
 })();

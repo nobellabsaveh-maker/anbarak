@@ -7,7 +7,7 @@
   "name": "anbarak",
   "private": true,
   "scripts": {
-    "check": "node --check inventory-core.js && node --check app.js && node --check service-worker.js",
+    "check": "node --check supabase-config.js && node --check inventory-core.js && node --check app.js && node --check service-worker.js",
     "start": "python3 -m http.server 8000",
     "test": "node --test tests/*.test.mjs"
   },

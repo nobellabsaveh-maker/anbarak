@@ -38,7 +38,9 @@ test("summarize and categories describe the inventory", () => {
     productCount: 2,
     totalUnits: 5,
     totalValue: 350,
-    lowStockCount: 1
+    lowStockCount: 1,
+    expiringSoonCount: 0,
+    expiredCount: 0
   });
   assert.deepEqual(core.categories(products), ["اداری", "بسته‌بندی"]);
 });
@@ -168,4 +170,40 @@ test("backup reminder is due weekly, snoozable, and quiet without products", () 
     hasProducts: true, now, snoozedUntil: "2027-01-20T00:00:00.000Z"
   }).due, false);
   assert.equal(core.backupReminderState(null, { hasProducts: false, now }).due, false);
+});
+
+test("location, supplier, expiry, target and decimal quantities are preserved", () => {
+  const product = core.normalizeProduct({
+    name: "شیر",
+    sku: "M-1",
+    quantity: "۲٫۵",
+    threshold: 1,
+    location: "یخچال",
+    supplier: "لبنیات نمونه",
+    expiryDate: "2027-01-20",
+    targetQuantity: 10
+  }, fixedOptions);
+  assert.equal(product.quantity, 2.5);
+  assert.equal(product.location, "یخچال");
+  assert.equal(product.supplier, "لبنیات نمونه");
+  assert.equal(product.expiryDate, "2027-01-20");
+  assert.equal(core.expiryState(product, "2027-01-02T00:00:00Z"), "expiring");
+  assert.equal(core.expiryState({ ...product, expiryDate: "2026-12-31" }, "2027-01-02T00:00:00Z"), "expired");
+  assert.equal(core.normalizeProduct({ name: "x", quantity: 1, expiryDate: "2027-99-99" }).expiryDate, "");
+
+  const csv = core.toCsv([product]);
+  const imported = core.productsFromCsv(csv, [], fixedOptions).products[0];
+  assert.equal(imported.location, "یخچال");
+  assert.equal(imported.supplier, "لبنیات نمونه");
+  assert.equal(imported.expiryDate, "2027-01-20");
+  assert.equal(imported.targetQuantity, 10);
+});
+
+test("reorder suggestions use target quantity when available", () => {
+  const suggestions = core.reorderSuggestions([
+    { id: "1", name: "الف", quantity: 2, threshold: 5, targetQuantity: 12 },
+    { id: "2", name: "ب", quantity: 1, threshold: 3, targetQuantity: 0 },
+    { id: "3", name: "ج", quantity: 20, threshold: 3, targetQuantity: 25 }
+  ]);
+  assert.deepEqual(suggestions.map((item) => item.suggestedQuantity), [3, 10]);
 });

@@ -5,6 +5,7 @@ const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
+  "./supabase-config.js",
   "./inventory-core.js",
   "./app.js",
   "./manifest.webmanifest",
