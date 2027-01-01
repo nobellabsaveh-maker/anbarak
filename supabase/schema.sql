@@ -107,3 +107,8 @@ create policy "stock_history_delete_own"
   on public.stock_history for delete
   to authenticated
   using (auth.uid() = user_id);
+
+-- Data API access for signed-in users; RLS policies above still restrict
+-- every row to its owner. Anonymous access stays denied.
+grant select, insert, update, delete on public.products to authenticated;
+grant select, insert, update, delete on public.stock_history to authenticated;
